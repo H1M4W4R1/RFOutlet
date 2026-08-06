@@ -36,22 +36,44 @@ A session starts when the relay activates and stops when the relay deactivates. 
 
 BLE device name: `OST-RFO`
 
-Custom service:
+BLE uses [BLECommand](lib/BLECommand/README.md): one service with three ASCII command endpoints.
 
-- `ae615000-0000-4000-8000-12670255c8fa`
+| Endpoint | UUID | Properties | Direction |
+|---|---|---|---|
+| Service | `ae615000-0000-4000-8000-12670255c8fa` | — | — |
+| TX | `ae615000-0001-4000-8000-12670255c8fa` | Write, Write Without Response | Client → device commands |
+| RX | `ae615000-0002-4000-8000-12670255c8fa` | Read, Notify | Device → client replies |
+| NX | `ae615000-0003-4000-8000-12670255c8fa` | Notify | Device → client events |
 
-Characteristics use readable ASCII string values:
+Packets are semicolon-terminated ASCII commands: `Command:Value;`. Names are case-insensitive; PascalCase is the convention. RX replies and NX events are notifications, so subscribe to both characteristics before sending commands.
 
-| UUID                                   | Name                         | Properties          | Value                                |
-|----------------------------------------|------------------------------|---------------------|--------------------------------------|
-| `ae615000-0001-4000-8000-12670255c8fa` | Session Max Time Seconds     | Read, Write         | Decimal seconds, for example `28800` |
-| `ae615000-0002-4000-8000-12670255c8fa` | Session Active Status        | Read, Write, Notify | `0` inactive, `1` active             |
-| `ae615000-0003-4000-8000-12670255c8fa` | Session Current Time Seconds | Read, Notify        | Decimal elapsed session seconds      |
+| Command | Write | Reply | NX event |
+|---|---|---|---|
+| `SessionMaxTimeSeconds` | `SessionMaxTimeSeconds:28800;` | `OK;` | — |
+| `SessionMaxTimeSeconds` | `SessionMaxTimeSeconds;` | `SessionMaxTimeSeconds:28800;` | — |
+| `SessionActiveStatus` | `SessionActiveStatus:1;` or `SessionActiveStatus:0;` | `OK;` | `SessionActiveStatus:0;` or `SessionActiveStatus:1;` when state changes |
+| `SessionActiveStatus` | `SessionActiveStatus;` | `SessionActiveStatus:0;` or `SessionActiveStatus:1;` | — |
+| `SessionCurrentTimeSeconds` | `SessionCurrentTimeSeconds;` | `SessionCurrentTimeSeconds:42;` | `SessionCurrentTimeSeconds:42;` while connected |
 
-Writing `1` to session status activates the relay and starts the session timer. Writing `0` deactivates the relay and stops the session timer.
+`SessionCurrentTimeSeconds` is read-only. A successful setter always replies `OK;`.
+
+### BLE error codes
+
+All command errors reply on RX as `ERR:[error_type];`.
+
+| Error reply | Meaning |
+|---|---|
+| `ERR:bad_argument;` | The command has the wrong number of values, or `SessionActiveStatus` is not exactly `0` or `1`. |
+| `ERR:bad_limit;` | The session limit is not a decimal `uint32_t` value in the allowed range. |
+| `ERR:output_error;` | The relay output could not change state. |
+| `ERR:unknown_command;` | No registered command has the received name. |
+| `ERR:invalid_arguments;` | A packet contains more than 16 data fields. |
+| `ERR:packet_too_long;` | A packet exceeds the 256-byte BLECommand limit. |
 
 ## Build
 
 ```powershell
 pio run
 ```
+
+The BLECommand source is vendored in `lib/BLECommand/`, so no sibling repository is required to build the firmware.
